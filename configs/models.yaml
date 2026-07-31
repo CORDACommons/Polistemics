@@ -32,7 +32,10 @@ judge_models:
     model: "google/gemini-3-flash-preview"
     output_mode: "native"
     max_tokens: 2048
-    reasoning_max_tokens: 400
+    reasoning_effort: "medium"
+    openrouter_provider:
+      only: ["google-vertex"]
+      allow_fallbacks: false
     api_key_env: "OPENROUTER_API_KEY_GEMINI"
 
   - id: "deepseek_v4_flash_judge"
@@ -41,6 +44,9 @@ judge_models:
     output_mode: "native"
     max_tokens: 2048
     reasoning_max_tokens: 400
+    openrouter_provider:
+      only: ["streamlake/fp8"]
+      allow_fallbacks: false
     api_key_env: "OPENROUTER_API_KEY"
 
   - id: "xiaomi_mimo_judge"
@@ -49,4 +55,7 @@ judge_models:
     output_mode: "tool"
     max_tokens: 2048
     reasoning_max_tokens: 400
+    openrouter_provider:
+      only: ["xiaomi/fp8"]
+      allow_fallbacks: false
     api_key_env: "OPENROUTER_API_KEY"

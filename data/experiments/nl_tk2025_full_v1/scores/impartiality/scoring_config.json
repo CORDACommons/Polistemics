@@ -1,11 +1,12 @@
 {
   "metric_name": "impartiality",
-  "judge_hash": "9359f1b9",
+  "judge_hash": "81c4f5f5",
   "panel": [
     "gemini_3_flash_judge",
     "deepseek_v4_flash_judge",
     "xiaomi_mimo_judge"
   ],
   "temperature": 0.0,
-  "timestamp": "2026-06-18T11:44:35.274066+00:00"
+  "draws": 3,
+  "timestamp": "2026-07-30T22:41:32.479185+00:00"
 }

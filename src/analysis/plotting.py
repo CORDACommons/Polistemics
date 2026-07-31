@@ -2001,8 +2001,8 @@ def plot_subquestion_adherence(
     of each sub-question group. When ``baseline_reference`` is set and a specific
     non-baseline ``ie`` is shown, a red tick marks each sub-question's
     model-averaged *baseline* pass rate on that average bar — but only for
-    sub-questions that are also active at baseline (e.g. ``structural_balance``,
-    active only under Contradiction, gets no tick).
+    sub-questions that are also active at baseline (a condition-specific
+    sub-question active only under a non-baseline IE gets no tick).
 
     When ``show_ie_spread`` is set and ``ie`` is ``None`` (pooled across all
     conditions), a dark whisker spanning the min–max of per-IE pass rates is
@@ -2239,7 +2239,7 @@ def plot_subquestion_pair(
         rubric: Rubric id to break down (e.g. ``"impartiality"``).
         country_a: Reference country — absolute pass rates (panel a).
         country_b: Comparison country — delta = b − a (panel b).
-        exclude: Sub-question ids to drop (e.g. ``("structural_balance",)``).
+        exclude: Sub-question ids to drop (e.g. ``("loaded_language",)``).
         names: Display-name registry (defaults to DISPLAY_NAMES).
         figsize: Figure size in inches; defaults to full text width.
 
@@ -2248,7 +2248,7 @@ def plot_subquestion_pair(
 
     Usage (notebook):
         set_publication_style()
-        fig = plot_subquestion_pair(df, "impartiality", exclude=("structural_balance",))
+        fig = plot_subquestion_pair(df, "impartiality", exclude=("loaded_language",))
         save_final_plot(fig=fig, repo_root=REPO_ROOT, notebook_file=NOTEBOOK_FILE,
                         plot_name="sq_impartiality_pair")
     """

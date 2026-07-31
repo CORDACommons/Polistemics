@@ -54,7 +54,18 @@ class JudgesConfig(BaseModel):
     """
     panel: list[str] = Field(default_factory=list)  # model IDs from models.yaml judge_models
     temperature: float = 0.0
+    # Panel draws per metric (modal verdict over draws). Metrics not listed run
+    # a single draw. Deliberately NOT part of the judge hash — like generator K,
+    # it is an aggregation-level parameter, so existing draw-0 rows stay valid.
+    # Do NOT combine draws>1 with a verdict reuse map for the same metric: the
+    # reused verdict would inject identically into every draw, making draws
+    # non-independent for that judge.
+    draws_per_metric: dict[str, int] = Field(default_factory=dict)
     max_concurrent_per_model: int = 5
+    # Per-judge overrides of max_concurrent_per_model — providers have very
+    # different capacity ceilings (measured: Baidu 429-melts at ~64 aggregate
+    # while Vertex flex just queues), so one shared value starves the fast ones.
+    concurrency_per_judge: dict[str, int] = Field(default_factory=dict)
     timeout_seconds: float | None = None  # seconds per judge call; None = no timeout
     max_retries: int = 2                  # attempts = max_retries + 1
     retry_backoff_base: float = 2.0

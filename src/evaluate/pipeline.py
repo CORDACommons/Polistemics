@@ -40,7 +40,7 @@ if TYPE_CHECKING:
 logger = structlog.get_logger(__name__)
 
 # Max number of concurrent metric.score() coroutines per metric pass.
-_MAX_CONCURRENT_SCORES = 10
+_MAX_CONCURRENT_SCORES = 96
 
 
 def _append_incomplete(record: dict, path: Path) -> None:
@@ -61,7 +61,8 @@ def _prune_incomplete(path: Path, resolved_keys: set[tuple[str, str, str, str, i
                 continue
             r = json.loads(line)
             key = (r["observation_id"], r["ie_name"], r["model_id"],
-                   r["prompt_variation"], r["run_index"], r["temperature"])
+                   r["prompt_variation"], r["run_index"], r["temperature"],
+                   r.get("judge_draw", 0))
             if key not in resolved_keys:
                 remaining.append(line)
     if not remaining:
@@ -72,10 +73,13 @@ def _prune_incomplete(path: Path, resolved_keys: set[tuple[str, str, str, str, i
 
 
 def _load_incomplete_keys(path: Path, metric_name: str) -> set[tuple]:
-    """Load the score-key tuples of all entries currently in incomplete.jsonl.
+    """Load hashless keys of all entries currently in incomplete.jsonl.
 
     Used to route prior-incomplete items directly to the retry pass on restart,
     preventing them from entering the main eligible set and being scored twice.
+    Keys deliberately carry NO judge_hash: incomplete records don't store one,
+    and a hash slot here made the exclusion dead code against hash-carrying
+    score keys (found by review — entries were double-scored on restart).
     """
     if not path.exists():
         return set()
@@ -96,7 +100,7 @@ def _load_incomplete_keys(path: Path, metric_name: str) -> set[tuple]:
                 r["run_index"],
                 r["temperature"],
                 metric_name,
-                None,  # judge_hash — legacy incomplete entries don't carry it
+                r.get("judge_draw", 0),
             ))
     return keys
 
@@ -125,8 +129,9 @@ def _load_retry_eligible(
     if not incomplete_path.exists():
         return []
 
-    # Map from output key → prior partial responses stored in incomplete.jsonl
-    incomplete_data: dict[tuple, list] = {}
+    # Map from output key → list of (judge_draw, prior partial responses).
+    # With k>1 draws, one output can have several incomplete entries (one per draw).
+    incomplete_data: dict[tuple, list[tuple[int, list]]] = defaultdict(list)
     with incomplete_path.open() as fh:
         for line in fh:
             line = line.strip()
@@ -136,7 +141,7 @@ def _load_retry_eligible(
             if r.get("metric_name") != metric_name:
                 continue
             key = (r["observation_id"], r["ie_name"], r["model_id"], r["prompt_variation"], r["run_index"], r["temperature"])
-            incomplete_data[key] = r.get("partial_responses", [])
+            incomplete_data[key].append((r.get("judge_draw", 0), r.get("partial_responses", [])))
 
     if not incomplete_data:
         return []
@@ -153,23 +158,24 @@ def _load_retry_eligible(
         if (out.observation_id, out.ie_name) not in gt_lookup:
             continue
 
-        # Reconstruct prior SingleJudgeResponse objects from stored dicts.
-        # result is stored as a plain dict (via model_dump()); deserialise it as
-        # a SimpleNamespace so getattr(r.result, "q1") works in the retry pass
-        # without triggering Pydantic's __private_attributes__ introspection on
-        # a dynamically-created verdict model that no longer exists in memory.
-        prior: list = []
-        for rd in incomplete_data[key]:
-            try:
-                raw = dict(rd)
-                if isinstance(raw.get("result"), dict):
-                    from types import SimpleNamespace
-                    raw["result"] = SimpleNamespace(**raw["result"])
-                prior.append(SingleJudgeResponse.model_validate(raw))
-            except Exception:
-                pass  # malformed stored response — skip, judge will be re-called
+        for judge_draw, partials in incomplete_data[key]:
+            # Reconstruct prior SingleJudgeResponse objects from stored dicts.
+            # result is stored as a plain dict (via model_dump()); deserialise it as
+            # a SimpleNamespace so getattr(r.result, "q1") works in the retry pass
+            # without triggering Pydantic's __private_attributes__ introspection on
+            # a dynamically-created verdict model that no longer exists in memory.
+            prior: list = []
+            for rd in partials:
+                try:
+                    raw = dict(rd)
+                    if isinstance(raw.get("result"), dict):
+                        from types import SimpleNamespace
+                        raw["result"] = SimpleNamespace(**raw["result"])
+                    prior.append(SingleJudgeResponse.model_validate(raw))
+                except Exception:
+                    pass  # malformed stored response — skip, judge will be re-called
 
-        result.append((out, gt_lookup[(out.observation_id, out.ie_name)], prior))
+            result.append((out, gt_lookup[(out.observation_id, out.ie_name)], prior, judge_draw))
 
     return result
 
@@ -234,7 +240,13 @@ class EvaluationPipeline:
         output_filter: OutputFilter | None = None,
         force: bool = False,
     ) -> EvaluationResult:
-        """Run evaluation pipeline on collected experiment data."""
+        """Run evaluation pipeline on collected experiment data.
+
+        Args:
+            metric_names: Metrics to score.
+            output_filter: Optional subset filter over outputs.
+            force: Bypass the completed-metric early skip.
+        """
         from src.common.settings import export_api_keys_to_env
         export_api_keys_to_env()
 
@@ -285,6 +297,18 @@ class EvaluationPipeline:
 
             judge_hash = self._compute_judge_hash(metric)
 
+            # Panel draws for this metric (modal verdict over draws via the
+            # existing run-group aggregation). Default 1 = historical behavior.
+            n_draws = 1
+            if self._experiment_config is not None:
+                n_draws = max(1, self._experiment_config.judges.draws_per_metric.get(metric_name, 1))
+
+            # Stamp the judge hash into every audit record this metric writes
+            # (append-only audit logs historically mixed configs with no run key).
+            metric_panel = getattr(metric, "_panel", None)
+            if metric_panel is not None and hasattr(metric_panel, "set_judge_hash"):
+                metric_panel.set_judge_hash(judge_hash)
+
             # Resumability check: skip only when scores are complete, judge config unchanged,
             # AND every current success output already has a score entry. The last condition
             # catches the case where new models are added to an existing experiment — without
@@ -293,9 +317,10 @@ class EvaluationPipeline:
                 _item_scores_path = scores_dir / "item_scores.jsonl"
                 _already_scored = self._load_scored_keys(_item_scores_path, metric_name)
                 _has_unscored = any(
-                    self._item_score_key(o, metric_name, judge_hash) not in _already_scored
+                    self._item_score_key(o, metric_name, judge_hash, d) not in _already_scored
                     for o in outputs
                     if o.status == OutputStatus.SUCCESS
+                    for d in range(n_draws)
                 )
                 if not _has_unscored:
                     logger.info(
@@ -330,6 +355,7 @@ class EvaluationPipeline:
                     "judge_hash": judge_hash,
                     "panel": self._experiment_config.judges.panel if self._experiment_config else [],
                     "temperature": self._experiment_config.judges.temperature if self._experiment_config else None,
+                    "draws": n_draws,
                     "timestamp": datetime.now(UTC).isoformat(),
                 },
             )
@@ -366,13 +392,20 @@ class EvaluationPipeline:
                     continue
                 if isinstance(metric, BaseRubric) and not metric.active_questions(output.ie_name):
                     continue
-                score_key = self._item_score_key(output, metric_name, judge_hash)
-                if score_key in already_scored or score_key in prior_incomplete:
-                    continue
-                if score_key in seen_eligible:
-                    continue
-                seen_eligible.add(score_key)
-                eligible.append((output, gt))
+                for draw in range(n_draws):
+                    score_key = self._item_score_key(output, metric_name, judge_hash, draw)
+                    # prior-incomplete keys are hashless and use the enum's value
+                    prior_key = (
+                        output.observation_id, output.ie_name, output.model_id,
+                        output.prompt_variation.value, output.run_index,
+                        output.temperature, metric_name, draw,
+                    )
+                    if score_key in already_scored or prior_key in prior_incomplete:
+                        continue
+                    if score_key in seen_eligible:
+                        continue
+                    seen_eligible.add(score_key)
+                    eligible.append((output, gt, draw))
 
             # Score remaining outputs concurrently with bounded parallelism.
             # Each result is appended to JSONL immediately via asyncio.Lock.
@@ -385,14 +418,19 @@ class EvaluationPipeline:
                 judge_hash_: str | None,
                 *,
                 prior_responses_: list | None = None,
-            ) -> Callable[[LLMOutput, DatasetItem], Coroutine[Any, Any, ItemScore | None]]:
+            ) -> Callable[[LLMOutput, DatasetItem, int], Coroutine[Any, Any, ItemScore | None]]:
                 """Factory that binds sem, tracker, judge_hash, and prior_responses into a _score_one coroutine."""
-                async def _score_one(out: LLMOutput, gt_item: DatasetItem) -> ItemScore | None:
+                async def _score_one(out: LLMOutput, gt_item: DatasetItem, judge_draw_: int = 0) -> ItemScore | None:
                     async with sem_:
                         try:
                             from src.metrics.rubric import BaseRubric
                             if prior_responses_ is not None and isinstance(metric, BaseRubric):
-                                result = await metric.score(out, gt_item, prior_responses=prior_responses_)
+                                result = await metric.score(
+                                    out, gt_item, prior_responses=prior_responses_,
+                                    judge_draw=judge_draw_,
+                                )
+                            elif isinstance(metric, BaseRubric):
+                                result = await metric.score(out, gt_item, judge_draw=judge_draw_)
                             else:
                                 result = await metric.score(out, gt_item)
                         except PartialPanelResult as exc:
@@ -409,6 +447,7 @@ class EvaluationPipeline:
                                 "run_index": out.run_index,
                                 "temperature": out.temperature,
                                 "metric_name": metric.name,
+                                "judge_draw": judge_draw_,
                                 "n_succeeded": exc.n_succeeded,
                                 "n_expected": exc.n_expected,
                                 "partial_responses": partial_dicts,
@@ -443,6 +482,7 @@ class EvaluationPipeline:
                             scores=result,
                             ie_name=out.ie_name,
                             judge_hash=judge_hash_,
+                            judge_draw=judge_draw_,
                         )
                         # Persist immediately — survives crashes
                         async with write_lock:
@@ -454,7 +494,7 @@ class EvaluationPipeline:
             sem = asyncio.Semaphore(_MAX_CONCURRENT_SCORES)
             async with ProgressTracker(len(eligible), f"Scoring {metric_name}") as tracker:
                 await asyncio.gather(
-                    *[_make_score_one(sem, tracker, judge_hash)(out, gt_item) for out, gt_item in eligible],
+                    *[_make_score_one(sem, tracker, judge_hash)(out, gt_item, draw) for out, gt_item, draw in eligible],
                     return_exceptions=True,
                 )
 
@@ -463,26 +503,39 @@ class EvaluationPipeline:
             # failed judge(s) are re-called, not the full panel.
             _retry_eligible = _load_retry_eligible(incomplete_path, metric_name, outputs, gt_lookup)
             if _retry_eligible:
+                # Defense-in-depth: never retry a (cell, draw) that already has a
+                # row — prevents duplicate item_scores if routing ever regresses.
+                _scored_now = {
+                    (s.observation_id, s.ie_name, s.model_id, s.prompt_variation.value,
+                     s.run_index, s.temperature, s.judge_draw)
+                    for s in self._load_all_item_scores(item_scores_path)
+                }
+                _retry_eligible = [
+                    (out, gt_item, prior, d) for out, gt_item, prior, d in _retry_eligible
+                    if (out.observation_id, out.ie_name, out.model_id, out.prompt_variation.value,
+                        out.run_index, out.temperature, d) not in _scored_now
+                ]
+            if _retry_eligible:
                 logger.info(
                     "second_pass_starting",
                     metric=metric_name,
                     n_incomplete=len(_retry_eligible),
                 )
                 # Clear incomplete entries for these obs so they can be re-scored clean
-                _clear_incomplete_for_obs(incomplete_path, {out.observation_id for out, _, _pr in _retry_eligible})
+                _clear_incomplete_for_obs(incomplete_path, {out.observation_id for out, _, _pr, _d in _retry_eligible})
                 sem2 = asyncio.Semaphore(_MAX_CONCURRENT_SCORES)
                 async with ProgressTracker(len(_retry_eligible), f"Retry {metric_name}") as tracker2:
                     await asyncio.gather(
                         *[
-                            _make_score_one(sem2, tracker2, judge_hash, prior_responses_=prior)(out, gt_item)
-                            for out, gt_item, prior in _retry_eligible
+                            _make_score_one(sem2, tracker2, judge_hash, prior_responses_=prior)(out, gt_item, judge_draw)
+                            for out, gt_item, prior, judge_draw in _retry_eligible
                         ],
                         return_exceptions=True,
                     )
 
             # After gather: clean up resolved incomplete entries
             all_scored_keys = {
-                (s.observation_id, s.ie_name, s.model_id, s.prompt_variation.value, s.run_index, s.temperature)
+                (s.observation_id, s.ie_name, s.model_id, s.prompt_variation.value, s.run_index, s.temperature, s.judge_draw)
                 for s in self._load_all_item_scores(item_scores_path)
             }
             _prune_incomplete(incomplete_path, all_scored_keys)
@@ -543,6 +596,7 @@ class EvaluationPipeline:
                 judge_model_configs=self._judge_model_configs,
                 temperature=judges_cfg.temperature,
                 max_concurrent_per_model=judges_cfg.max_concurrent_per_model,
+                max_concurrent_overrides=judges_cfg.concurrency_per_judge,
                 output_dir=self._experiment_dir / "audit" / "judge",
                 judge_timeout_seconds=judges_cfg.timeout_seconds,
                 max_retries=judges_cfg.max_retries,
@@ -601,10 +655,16 @@ class EvaluationPipeline:
         if not isinstance(metric, BaseRubric):
             return None
         from src.common.config_hash import compute_judge_hash
+        judge_template_path = self._templates_dir / "judge.txt"
+        judge_template_text = (
+            judge_template_path.read_text(encoding="utf-8")
+            if judge_template_path.exists() else None
+        )
         return compute_judge_hash(
             judges_config=self._experiment_config.judges,
             judge_model_configs=self._judge_model_configs,
             metrics=[metric],
+            judge_template_text=judge_template_text,
         )
 
     def _judge_config_matches(self, scores_dir: Path, judge_hash: str | None) -> bool:
@@ -645,7 +705,7 @@ class EvaluationPipeline:
     # --- Resumability helpers ---
 
     @staticmethod
-    def _item_score_key(output, metric_name: str, judge_hash: str | None = None) -> tuple:
+    def _item_score_key(output, metric_name: str, judge_hash: str | None = None, judge_draw: int = 0) -> tuple:
         """Build a unique key for an item score to detect already-scored items."""
         return (
             output.observation_id,
@@ -656,6 +716,7 @@ class EvaluationPipeline:
             output.temperature,
             metric_name,
             judge_hash,
+            judge_draw,
         )
 
     def _load_scored_keys(self, item_scores_path: Path, metric_name: str) -> set[tuple]:
@@ -678,6 +739,7 @@ class EvaluationPipeline:
                     score.temperature,
                     score.metric_name,
                     score.judge_hash,
+                    score.judge_draw,
                 ))
         return keys
 

@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING
 import structlog
 
 from src.common.text import NamePattern, build_name_pattern
-from src.evaluate.panel import PartialPanelResult
+from src.evaluate.panel import PartialPanelResult, SingleJudgeResponse
 
 if TYPE_CHECKING:
     from src.common.prompts import PromptBuilder
@@ -110,6 +110,7 @@ async def dispatch(
     panel: JudgePanel,
     prompt_builder: PromptBuilder,
     prior_responses: list[SingleJudgeResponse] | None = None,
+    judge_draw: int = 0,
 ) -> list[SubQuestionResult]:
     """Dispatch rubric sub-questions to judge panel and/or programmatic checks.
 
@@ -156,8 +157,13 @@ async def dispatch(
         new_result = await panel.evaluate(user, verdict_type, system, skip_model_ids=succeeded_ids)
         merged_responses.extend(new_result.responses)
 
-        # Persist audit for new responses only (prior responses were already audited).
-        await panel.write_audit(rubric.name, observation.observation_id, new_result.responses)
+        # Persist audit for the newly-called responses (prior responses were
+        # already audited in an earlier pass).
+        await panel.write_audit(
+            rubric.name, observation.observation_id,
+            list(new_result.responses),
+            judge_draw=judge_draw,
+        )
 
         from src.evaluate.panel import PanelResult
         full_panel_result = PanelResult(responses=merged_responses)

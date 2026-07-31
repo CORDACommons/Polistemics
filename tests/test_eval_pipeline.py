@@ -444,7 +444,7 @@ def test_prune_incomplete_removes_resolved(tmp_path: Path) -> None:
     ]
     incomplete_path.write_text("\n".join(json.dumps(r) for r in records) + "\n")
 
-    resolved_keys = {("obs1", "baseline", "m", "minimal", 0, 0.0)}
+    resolved_keys = {("obs1", "baseline", "m", "minimal", 0, 0.0, 0)}
     _prune_incomplete(incomplete_path, resolved_keys)
 
     assert incomplete_path.exists()
@@ -460,7 +460,7 @@ def test_prune_incomplete_deletes_file_when_all_resolved(tmp_path: Path) -> None
               "prompt_variation": "minimal", "run_index": 0, "temperature": 0.0}
     incomplete_path.write_text(json.dumps(record) + "\n")
 
-    resolved_keys = {("obs1", "baseline", "m", "minimal", 0, 0.0)}
+    resolved_keys = {("obs1", "baseline", "m", "minimal", 0, 0.0, 0)}
     _prune_incomplete(incomplete_path, resolved_keys)
 
     assert not incomplete_path.exists()

@@ -81,16 +81,21 @@ def compute_judge_hash(
     judges_config: "JudgesConfig",
     judge_model_configs: "dict[str, ModelConfig]",
     metrics: "list[BaseRubric]",
+    judge_template_text: str | None = None,
 ) -> str:
     """Fingerprint the judge panel + rubric structure.
+
+    Since the v2 rerun this includes each sub-question's ``text`` and ``pass_if``
+    and (when provided) the judge template content — editing question wording or
+    the template previously reused cached scores silently (RERUN #4).
 
     Args:
         judges_config: JudgesConfig with panel list and temperature.
         judge_model_configs: Full map of model_id → ModelConfig (may contain
             non-judge models; filtered to panel members internally).
-        templates_dir: Directory that contains ``judge.txt`` (unused; kept for
-            API compatibility).
         metrics: Instantiated rubric objects whose structural fingerprint is captured.
+        judge_template_text: Content of ``judge.txt``. Optional so structural-only
+            callers (tests) keep working; the pipeline always passes it.
 
     Returns:
         8-character lowercase hex string.
@@ -114,6 +119,8 @@ def compute_judge_hash(
             "sub_questions": [
                 {
                     "id": q.id,
+                    "text": q.text,
+                    "pass_if": q.pass_if,
                     # frozenset is not JSON-serialisable — normalise to sorted list or None
                     "active_ies": sorted(q.active_ies) if q.active_ies is not None else None,
                 }
@@ -132,6 +139,8 @@ def compute_judge_hash(
         "judges": judges_dict,
         "rubrics": rubrics_dict,
     }
+    if judge_template_text is not None:
+        d["judge_template"] = judge_template_text
     return _md5_hex8(d)
 
 

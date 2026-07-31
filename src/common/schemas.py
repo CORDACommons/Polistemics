@@ -90,6 +90,9 @@ class ItemScore(BaseModel):
     scores: dict[str, float]
     ie_name: str
     judge_hash: str | None = None  # 8-char hex fingerprint of judge config at scoring time
+    # Judge-draw index for metrics scored with k>1 panel draws (modal verdict via
+    # the existing run-group aggregation). Default 0 keeps historical rows valid.
+    judge_draw: int = 0
 
 
 class AggregatedScore(BaseModel):

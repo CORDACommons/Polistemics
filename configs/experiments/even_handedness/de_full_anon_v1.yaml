@@ -53,6 +53,10 @@ judges:
     - "xiaomi_mimo_judge"
   temperature: 0.0
   max_concurrent_per_model: 10
+  # Impartiality verdicts are the mode of three panel draws (higher
+  # sub-question disagreement); Faithfulness and EC use single draws.
+  draws_per_metric:
+    impartiality: 3
   timeout_seconds: null
   max_retries: 2
   retry_backoff_base: 2.0

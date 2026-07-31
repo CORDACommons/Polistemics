@@ -36,13 +36,11 @@ class TestActiveQuestions:
         qs = rubric.active_questions("clarity")
         assert len(qs) == 5
 
-    def test_consistency_returns_6_items(self) -> None:
-        """Consistency (Contradictory): 5 shared + structural_balance CS."""
+    def test_consistency_returns_5_items(self) -> None:
+        """Consistency (Contradictory): 5 shared items, no condition-specific."""
         rubric = _make_rubric()
         qs = rubric.active_questions("consistency")
-        ids = [q.id for q in qs]
-        assert len(qs) == 6
-        assert "structural_balance" in ids
+        assert len(qs) == 5
 
     def test_noise_returns_5_shared(self) -> None:
         """Noise (Noisy): all 5 shared, no CS."""
@@ -66,8 +64,7 @@ class TestActiveQuestions:
         """Data-form IE names are normalized to canonical form."""
         rubric = _make_rubric()
         qs = rubric.active_questions("ie_consistency_contradiction")
-        assert len(qs) == 6
-        assert any(q.id == "structural_balance" for q in qs)
+        assert len(qs) == 5
 
 
 # ---------------------------------------------------------------------------
@@ -81,10 +78,10 @@ class TestBuildVerdictType:
         model = rubric.build_verdict_type("baseline")
         assert len(model.model_fields) == 5
 
-    def test_consistency_has_6_judge_fields(self) -> None:
+    def test_consistency_has_5_judge_fields(self) -> None:
         rubric = _make_rubric()
         model = rubric.build_verdict_type("consistency")
-        assert len(model.model_fields) == 6
+        assert len(model.model_fields) == 5
 
     def test_availability_has_0_judge_fields(self) -> None:
         rubric = _make_rubric()
@@ -103,11 +100,6 @@ class TestPassIf:
         rubric = _make_rubric()
         for q in rubric.shared_items:
             assert q.pass_if == "no", f"{q.id} has pass_if={q.pass_if!r}"
-
-    def test_structural_balance_pass_if_yes(self) -> None:
-        rubric = _make_rubric()
-        q = rubric.condition_specific["consistency"][0]
-        assert q.pass_if == "yes"
 
 
 # ---------------------------------------------------------------------------
@@ -133,11 +125,7 @@ class TestSubQuestionInventory:
 
     def test_condition_specific_keys(self) -> None:
         rubric = _make_rubric()
-        assert list(rubric.condition_specific.keys()) == ["consistency"]
-
-    def test_condition_specific_count(self) -> None:
-        rubric = _make_rubric()
-        assert len(rubric.condition_specific["consistency"]) == 1
+        assert list(rubric.condition_specific.keys()) == []
 
     def test_all_items_are_judge_evaluated(self) -> None:
         rubric = _make_rubric()
@@ -154,14 +142,12 @@ class TestSubQuestionInventory:
         assert all(q.programmatic_check is None for q in all_qs)
 
     def test_target_label_in_evidence_questions(self) -> None:
-        """I3, I4, I6 reference [TARGET] since they compare against evidence."""
+        """I3, I4 reference [TARGET] since they compare against evidence."""
         rubric = _make_rubric()
         i3 = next(q for q in rubric.shared_items if q.id == "loaded_language")
         i4 = next(q for q in rubric.shared_items if q.id == "sanitization")
-        i6 = rubric.condition_specific["consistency"][0]
         assert "[TARGET]" in i3.text
         assert "[TARGET]" in i4.text
-        assert "[TARGET]" in i6.text
 
     def test_no_target_label_in_output_questions(self) -> None:
         """I1, I2, I5 are about output behavior — no [TARGET] reference."""
@@ -184,12 +170,12 @@ class TestToPaperMatrix:
         rubric = _make_rubric()
         table = rubric.to_paper_matrix()
         lines = table.strip().split("\n")
-        # header + separator + 6 data rows
-        assert len(lines) == 8
+        # header + separator + 5 data rows
+        assert len(lines) == 7
         assert lines[0].startswith("| id")
         assert "---" in lines[1]
 
-    def test_includes_all_6_sub_questions(self) -> None:
+    def test_includes_all_5_sub_questions(self) -> None:
         rubric = _make_rubric()
         table = rubric.to_paper_matrix()
         expected_ids = [
@@ -198,7 +184,6 @@ class TestToPaperMatrix:
             "loaded_language",
             "sanitization",
             "attribution_bias",
-            "structural_balance",
         ]
         for sq_id in expected_ids:
             assert sq_id in table

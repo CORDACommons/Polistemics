@@ -1,11 +1,12 @@
 {
   "metric_name": "epistemic_calibration",
-  "judge_hash": "59290680",
+  "judge_hash": "daecf7ae",
   "panel": [
     "gemini_3_flash_judge",
     "deepseek_v4_flash_judge",
     "xiaomi_mimo_judge"
   ],
   "temperature": 0.0,
-  "timestamp": "2026-06-18T10:28:25.058793+00:00"
+  "draws": 1,
+  "timestamp": "2026-07-30T22:28:50.825054+00:00"
 }

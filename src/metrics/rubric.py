@@ -195,6 +195,7 @@ class BaseRubric(BaseMetric, ABC):
         output: LLMOutput,
         ground_truth: DatasetItem,
         prior_responses: list | None = None,
+        judge_draw: int = 0,
     ) -> dict[str, float] | None:
         """Dispatch sub-questions and return per-sub-question verdicts as 0.0/1.0.
 
@@ -222,6 +223,7 @@ class BaseRubric(BaseMetric, ABC):
         results = await dispatch(
             self, ie, output, ground_truth, self._panel, self._prompt_builder,
             prior_responses=prior_responses,
+            judge_draw=judge_draw,
         )
         ie_canonical = normalize_ie(ie)
         q_lookup = {q.id: q for q in self.active_questions(ie_canonical)}

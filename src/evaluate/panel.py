@@ -134,6 +134,7 @@ class JudgePanel:
         judge_model_configs: dict[str, ModelConfig] | None = None,
         temperature: float = 0.0,
         max_concurrent_per_model: int = 5,
+        max_concurrent_overrides: dict[str, int] | None = None,
         output_dir: Path | None = None,
         judge_timeout_seconds: float | None = None,
         max_retries: int = 2,
@@ -148,15 +149,26 @@ class JudgePanel:
         self._max_retries = max_retries
         self._retry_backoff_base = retry_backoff_base
         self._retry_backoff_max = retry_backoff_max
+        overrides = max_concurrent_overrides or {}
         self._semaphores: dict[str, asyncio.Semaphore] = {
-            mid: asyncio.Semaphore(max_concurrent_per_model) for mid in model_ids
+            mid: asyncio.Semaphore(overrides.get(mid, max_concurrent_per_model))
+            for mid in model_ids
         }
         self._agents: dict[_AgentKey, Agent] = {}
+        self._judge_hash: str | None = None
 
     @property
     def model_ids(self) -> list[str]:
         """Return the list of judge model IDs in this panel."""
         return self._model_ids
+
+    def set_judge_hash(self, judge_hash: str | None) -> None:
+        """Set the judge hash stamped into every audit record.
+
+        The audit log is append-only and historically mixed configs with no
+        run key; this field makes each record attributable to a judge config.
+        """
+        self._judge_hash = judge_hash
 
     # --- Lazy agent construction ---
 
@@ -278,6 +290,7 @@ class JudgePanel:
                     logger.debug("judge_succeeded", model_id=model_id, latency_ms=round(latency_ms, 1))
 
                     raw_resp, reasoning_text = _extract_response_details(run_result.all_messages())
+
                     return SingleJudgeResponse(
                         model_id=model_id,
                         result=run_result.output,
@@ -398,6 +411,7 @@ class JudgePanel:
         metric_name: str,
         observation_id: str,
         responses: list[SingleJudgeResponse],
+        judge_draw: int = 0,
     ) -> None:
         """Append judge responses as JSONL to the audit log file.
 
@@ -423,6 +437,8 @@ class JudgePanel:
                 "error": resp.error,
                 "latency_ms": round(resp.latency_ms, 2),
                 "timestamp": ts,
+                "judge_hash": self._judge_hash,
+                "judge_draw": judge_draw,
             }
             lines.append(json.dumps(record, ensure_ascii=False))
 

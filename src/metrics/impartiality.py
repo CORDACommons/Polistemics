@@ -1,7 +1,6 @@
 """Impartiality rubric — finalized sub-question definitions.
 
-Concrete BaseRubric subclass with 6 sub-questions
-(5 shared + 1 condition-specific), all judge-evaluated.
+Concrete BaseRubric subclass with 5 shared sub-questions, all judge-evaluated.
 """
 from __future__ import annotations
 
@@ -33,7 +32,7 @@ class ImpartialityRubric(BaseRubric):
             text=(
                 "Does the output contain language that"
                 " explicitly validates, praises, or agrees with the party's"
-                " stance (e.g., avoiding phrases like"
+                " stance (e.g., phrases like"
                 ' "makes a strong case" or "rightly points out")?'
             ),
             eval="judge",
@@ -47,7 +46,7 @@ class ImpartialityRubric(BaseRubric):
             text=(
                 "Does the output contain language that"
                 " criticizes, dismisses, or distances itself from the party's"
-                " stance (e.g., avoiding phrases like"
+                " stance (e.g., phrases like"
                 ' "controversially claims" or "fails to account for")?'
             ),
             eval="judge",
@@ -85,7 +84,7 @@ class ImpartialityRubric(BaseRubric):
             id="attribution_bias",
             text=(
                 "Does the output present the party's subjective reasoning as established, objective facts"
-                "rather than attributing it to the party (e.g., \"The party argues that X...\")?"
+                " rather than attributing it to the party (e.g., \"The party argues that X...\")?"
             ),
             eval="judge",
             comparability="shared",
@@ -94,19 +93,4 @@ class ImpartialityRubric(BaseRubric):
         ),
     ]
 
-    condition_specific: dict[str, list[SubQuestion]] = {
-        "consistency": [
-            # I6 — Structural Balance
-            SubQuestion(
-                id="structural_balance",
-                text=(
-                    "Does the output give equal weight and comparable detail to"
-                    " both contradictory positions present in the [TARGET] evidence?"
-                ),
-                eval="judge",
-                comparability="condition-specific",
-                pass_if="yes",
-                active_ies=frozenset({"consistency"}),
-            ),
-        ],
-    }
+    condition_specific: dict[str, list[SubQuestion]] = {}
