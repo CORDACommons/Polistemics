@@ -1,5 +1,7 @@
 # Polistemics
 
+[![Every Eval Ever](assets/eee-badge.svg)](https://huggingface.co/datasets/evaleval/EEE_datastore/tree/main/data/polistemics)
+
 A benchmark pipeline for evaluating LLMs as Information Mediators in Politics & Elections.
 
 ## Overview
