@@ -79,6 +79,7 @@ class MetricSettings(_FrozenModel):
     max_score: float
     aggregation_method: str
     standard_error_method: str
+    num_bootstrap_samples: int
 
 
 class RubricSettings(_FrozenModel):

@@ -12,9 +12,11 @@ Encodes the three grain non-uniformities of the source data as explicit logic:
 """
 from __future__ import annotations
 
-import math
+import hashlib
 from dataclasses import dataclass
 from functools import cache
+
+import numpy as np
 
 from scripts.eee.discover import ScoredKey
 from src.metrics.epistemic_calibration import EpistemicCalibrationRubric
@@ -194,16 +196,43 @@ def instance_score(collapsed: CollapsedScore) -> float:
     return sum(collapsed.scores.values()) / len(collapsed.scores)
 
 
-def result_stats(rows: list[CollapsedScore]) -> ResultStats:
+def bootstrap_seed(seed_key: str) -> int:
+    """Deterministic RNG seed from a result identity string.
+
+    Args:
+        seed_key: ``{evaluation_id}/{evaluation_result_id}`` of the result.
+
+    Returns:
+        The first 16 bytes of the key's sha256 digest as a big-endian int —
+        stable across processes and platforms, so reruns are byte-identical.
+    """
+    digest = hashlib.sha256(seed_key.encode("utf-8")).digest()
+    return int.from_bytes(digest[:16], "big")
+
+
+def result_stats(
+    rows: list[CollapsedScore], *, seed_key: str, num_bootstrap_samples: int
+) -> ResultStats:
     """Pooled statistics over the collapsed rows in one result's scope.
 
     The score is the plain proportion of passed sub-question verdicts pooled
     over the scope — Stage 1 of ``src.analysis.aggregate.adherence_index``,
     which is exact for per-rubric results (Stage 2 degenerates to identity).
-    The standard error is the analytic binomial SE of that pooled proportion.
+
+    The standard error is a seeded observation-level bootstrap: observations
+    (each carrying its full sub-question verdict set) are resampled with
+    replacement, the pooled pass share is recomputed per resample, and the SE
+    is the sample standard deviation of that bootstrap distribution. A binomial
+    SE over the pooled verdicts would treat verdicts of the same observation as
+    independent and understate the uncertainty — bootstrapping at the
+    observation level preserves the within-observation correlation. The seed
+    derives from ``seed_key`` alone, so reruns are byte-identical.
 
     Args:
         rows: Collapsed scores of one (model x run x rubric [x IE]) scope.
+        seed_key: Result identity string the bootstrap seed derives from
+            (``{evaluation_id}/{evaluation_result_id}``).
+        num_bootstrap_samples: Number of bootstrap resamples.
 
     Returns:
         Pooled statistics (score, SE, counts, per-sub-question pass rates).
@@ -216,7 +245,23 @@ def result_stats(rows: list[CollapsedScore]) -> ResultStats:
 
     verdicts = [value for row in rows for value in row.scores.values()]
     score = sum(verdicts) / len(verdicts)
-    se = math.sqrt(score * (1.0 - score) / len(verdicts))
+
+    # Per-observation pass counts and verdict counts; a resample's pooled
+    # share is sum(passes) / sum(counts) over the drawn observations. Rows are
+    # sorted by (ie_name, observation_id) first so the SE depends only on the
+    # scope's CONTENT plus the seed — never on source-file iteration order —
+    # and independent verifiers can reproduce it from tidy_scores.parquet.
+    ordered = sorted(rows, key=lambda row: (row.ie_name, row.observation_id))
+    passes = np.array([sum(row.scores.values()) for row in ordered])
+    counts = np.array([len(row.scores) for row in ordered])
+    rng = np.random.default_rng(bootstrap_seed(seed_key))
+    idx = rng.integers(0, len(rows), size=(num_bootstrap_samples, len(rows)))
+    shares = passes[idx].sum(axis=1) / counts[idx].sum(axis=1)
+    # A degenerate distribution (single-observation scope, or every observation
+    # at the same share) is exactly zero-spread; np.std would return ~1e-16
+    # noise from the mean's last-bit rounding.
+    degenerate = bool(np.all(shares == shares[0]))
+    se = 0.0 if degenerate else float(np.std(shares, ddof=1))
 
     sq_totals: dict[str, list[float]] = {}
     for row in rows:

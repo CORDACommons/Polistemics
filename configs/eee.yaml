@@ -122,7 +122,13 @@ metric:
   min_score: 0.0
   max_score: 1.0
   aggregation_method: majority_vote
-  standard_error_method: analytic
+  # Seeded observation-level bootstrap (2026-08-18): the binomial basis over
+  # pooled sub-question verdicts ignored within-observation correlation and
+  # understated uncertainty. Observations (each carrying its sub-question
+  # verdicts) are resampled with replacement; SE = std of the resampled pooled
+  # pass shares. Seeds derive from evaluation_id/result id (idempotent reruns).
+  standard_error_method: bootstrap
+  num_bootstrap_samples: 2000
 
 # Per-rubric result configuration. Descriptions are the signed-off texts from
 # docs/eee-metadata.md §7.2–7.4.

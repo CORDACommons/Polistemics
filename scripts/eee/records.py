@@ -151,20 +151,27 @@ def _metric_config(
 
 
 def _score_details(stats: ResultStats, config: EEEConfig) -> ScoreDetails:
-    """Score + analytic uncertainty + all-string details for one result."""
+    """Score + bootstrap uncertainty + all-string details for one result."""
     return ScoreDetails(
         score=stats.score,
         details={
             "n_obs": str(stats.n_obs),
             "n_subquestion_verdicts": str(stats.n_verdicts),
             "subquestion_pass_rates": json.dumps(stats.sq_pass_rates, sort_keys=True),
-            "se_basis": "binomial proportion over pooled sub-question verdicts",
+            "se_basis": (
+                "observation-level bootstrap of the pooled pass share: "
+                f"{config.metric.num_bootstrap_samples} resamples of observations "
+                "with replacement (each observation carries its sub-question "
+                "verdicts); SE = sample std of the bootstrap distribution; seed "
+                "derived from sha256(evaluation_id/evaluation_result_id)"
+            ),
         },
         uncertainty=Uncertainty(
             standard_error=StandardError(
                 value=stats.se, method=config.metric.standard_error_method
             ),
             num_samples=stats.n_obs,
+            num_bootstrap_samples=config.metric.num_bootstrap_samples,
         ),
     )
 
@@ -256,6 +263,9 @@ def build_evaluation_log(
     """
     entry = config.models[model_key]
     collapsed_by_rubric = collapse_run_scores(run_data, model_key)
+    evaluation_id = evaluation_id_for(
+        config, run, model_key, run_data.collection_hashes[model_key]
+    )
 
     results: list[EvaluationResult] = []
     for rubric in config.rubrics:
@@ -273,6 +283,11 @@ def build_evaluation_log(
 
         for ie_name, rows in scopes:
             name = evaluation_name(config, run, rubric, ie_name)
+            stats = result_stats(
+                rows,
+                seed_key=f"{evaluation_id}/{name}",
+                num_bootstrap_samples=config.metric.num_bootstrap_samples,
+            )
             results.append(
                 EvaluationResult(
                     evaluation_result_id=name,
@@ -280,7 +295,7 @@ def build_evaluation_log(
                     source_data=_source_data(config),
                     evaluation_timestamp=scoring_timestamp,
                     metric_config=_metric_config(config, rubric, ie_name, templates_dir),
-                    score_details=_score_details(result_stats(rows), config),
+                    score_details=_score_details(stats, config),
                     generation_config=_generation_config(entry),
                 )
             )
@@ -288,9 +303,7 @@ def build_evaluation_log(
     source_metadata = config.source_metadata
     return EvaluationLog(
         schema_version=SCHEMA_VERSION,
-        evaluation_id=evaluation_id_for(
-            config, run, model_key, run_data.collection_hashes[model_key]
-        ),
+        evaluation_id=evaluation_id,
         evaluation_timestamp=_earliest_output_timestamp(run_data, model_key),
         retrieved_timestamp=retrieved_timestamp,
         source_metadata=SourceMetadata(

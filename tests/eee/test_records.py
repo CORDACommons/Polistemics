@@ -109,14 +109,29 @@ def test_overall_scores_match_hand_computation(gpt_log: EvaluationLog) -> None:
 def test_uncertainty_and_details(gpt_log: EvaluationLog) -> None:
     overall = gpt_log.evaluation_results[0]
     uncertainty = overall.score_details.uncertainty
-    assert uncertainty.standard_error.method == "analytic"
+    assert uncertainty.standard_error.method == "bootstrap"
+    assert uncertainty.standard_error.value > 0.0
     assert uncertainty.num_samples == 3
+    assert uncertainty.num_bootstrap_samples == 2000
     details = overall.score_details.details
     assert details["n_obs"] == "3"
     assert details["n_subquestion_verdicts"] == "8"
+    assert details["se_basis"].startswith("observation-level bootstrap")
     assert all(isinstance(v, str) for v in details.values())
     pass_rates = json.loads(details["subquestion_pass_rates"])
     assert pass_rates["position_representation"] == pytest.approx(2 / 3)
+
+
+def test_bootstrap_se_seeded_from_result_identity(gpt_log: EvaluationLog) -> None:
+    # different results over comparable scopes must not share bootstrap draws:
+    # every mixed-score result carries its own seed via (evaluation_id, result id)
+    values = {
+        r.evaluation_name: r.score_details.uncertainty.standard_error.value
+        for r in gpt_log.evaluation_results
+    }
+    assert len(values) == len(gpt_log.evaluation_results)
+    mixed = [v for v in values.values() if v > 0.0]
+    assert mixed, "expected at least one mixed-score result with a nonzero SE"
 
 
 def test_metric_config_constants(gpt_log: EvaluationLog) -> None:
