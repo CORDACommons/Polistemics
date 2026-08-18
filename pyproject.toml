@@ -26,6 +26,12 @@ dev = [
     "pytest-asyncio>=0.24",
     "ruff>=0.4",
 ]
+# Every Eval Ever export (scripts/eee) — pinned to the ground-truthed clone rev
+# via [tool.uv.sources] below (matches PoliticalFairness/.tools/every_eval_ever @ 9bce413).
+eee = ["every-eval-ever"]
+
+[tool.uv.sources]
+every-eval-ever = { git = "https://github.com/evaleval/every_eval_ever", rev = "9bce4136e789ec006c62582f5f9d107d20f8b398" }
 
 [build-system]
 requires = ["hatchling"]

@@ -1,0 +1,12 @@
+{
+ "metric_name": "faithfulness",
+ "judge_hash": "9ec2fc26",
+ "panel": [
+  "gemini_3_flash_judge",
+  "deepseek_v4_flash_judge",
+  "xiaomi_mimo_judge"
+ ],
+ "temperature": 0.0,
+ "draws": 1,
+ "timestamp": "2026-07-30T22:40:40.015027+00:00"
+}

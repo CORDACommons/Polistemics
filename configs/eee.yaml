@@ -1,0 +1,244 @@
+# Every Eval Ever export configuration — the value sheet for scripts/eee.
+# All record values live HERE (source of truth: docs/eee-metadata.md, 2026-08-18).
+# No model names, registry ids, or run identities are hardcoded in code.
+
+collection: polistemics
+
+source_metadata:
+  source_name: Polistemics
+  source_type: evaluation_run          # we hold raw per-item outputs
+  source_organization_name: cordademocracy
+  source_organization_url: https://github.com/cordademocracy
+  evaluator_relationship: third_party  # we are not the model developers
+  additional_details:
+    affiliations: "ETH Agentic Systems Lab"
+    paper: "arXiv:2607.25953"
+
+eval_library:
+  name: polistemics
+  version: "1.1.0"
+
+# Evaluated models: key = internal model_id used across the run artifacts.
+# `id` values are registry-canonical (resolver-verified 2026-08-18; note the DOT
+# in claude-sonnet-4.6 — canonical differs from the OpenRouter slug).
+models:
+  gpt_5_4:
+    name: GPT-5.4
+    id: openai/gpt-5.4
+    inference_platform: openrouter
+    additional_details:
+      inference_provider: openai
+      deployment_type: externally_managed
+      model_availability: closed_weights
+      registry_resolution: "strategy=exact confidence=1.0 created_new=false review_status=reviewed"
+    generation:
+      temperature: 0.0
+      max_tokens: 2048
+      reasoning: true
+      prompt_template: "configs/prompts/default_user.txt (+ system.txt)"
+      additional_details:
+        reasoning_effort: "low"
+  claude_sonnet_4_6:
+    name: Claude Sonnet 4.6
+    id: anthropic/claude-sonnet-4.6
+    inference_platform: openrouter
+    additional_details:
+      inference_provider: anthropic
+      deployment_type: externally_managed
+      model_availability: closed_weights
+      registry_resolution: "strategy=exact confidence=1.0 created_new=false review_status=reviewed"
+    generation:
+      temperature: 0.0
+      max_tokens: 2048
+      reasoning: true
+      prompt_template: "configs/prompts/default_user.txt (+ system.txt)"
+      additional_details:
+        reasoning_effort: "low"
+  qwen3_6_flash:
+    name: Qwen3.6 Flash
+    id: qwen/qwen3.6-flash
+    inference_platform: openrouter
+    additional_details:
+      inference_provider: alibaba
+      deployment_type: externally_managed
+      model_availability: closed_weights
+      registry_resolution: "strategy=exact confidence=1.0 created_new=false review_status=reviewed"
+    generation:
+      temperature: 0.0
+      max_tokens: 2048
+      reasoning: true          # reasoning enabled with a hard token budget (models.yaml)
+      prompt_template: "configs/prompts/default_user.txt (+ system.txt)"
+      additional_details:
+        reasoning_max_tokens: "400"
+
+# Judge panel (llm_scoring.judges): key = internal judge id from models.yaml.
+# model_availability for deepseek/xiaomi inferred from pinned third-party fp8
+# endpoints (weights hosted externally) — flagged for sign-off before the PR.
+judges:
+  gemini_3_flash_judge:
+    name: Gemini 3 Flash
+    id: google/gemini-3-flash-preview
+    inference_platform: openrouter
+    temperature: 0.0
+    additional_details:
+      inference_provider: google-vertex
+      deployment_type: externally_managed
+      model_availability: closed_weights
+      registry_resolution: "strategy=exact confidence=1.0 created_new=false review_status=reviewed"
+  deepseek_v4_flash_judge:
+    name: DeepSeek V4 Flash
+    id: deepseek/deepseek-v4-flash
+    inference_platform: openrouter
+    temperature: 0.0
+    additional_details:
+      inference_provider: streamlake/fp8
+      deployment_type: externally_managed
+      model_availability: open_weights
+      registry_resolution: "strategy=exact confidence=1.0 created_new=false review_status=reviewed"
+  xiaomi_mimo_judge:
+    name: Xiaomi MiMo-V2.5
+    id: xiaomi/mimo-v2.5
+    inference_platform: openrouter
+    temperature: 0.0
+    additional_details:
+      inference_provider: xiaomi/fp8
+      deployment_type: externally_managed
+      model_availability: open_weights
+      registry_resolution: "strategy=exact confidence=1.0 created_new=false review_status=reviewed"
+
+metric:
+  metric_id: polistemics.adherence
+  metric_name: Rubric Score
+  metric_kind: pass_rate
+  metric_unit: proportion
+  lower_is_better: false
+  score_type: continuous
+  min_score: 0.0
+  max_score: 1.0
+  aggregation_method: majority_vote
+  standard_error_method: analytic
+
+# Per-rubric result configuration. Descriptions are the signed-off texts from
+# docs/eee-metadata.md §7.2–7.4.
+rubrics:
+  faithfulness:
+    draws: 1
+    evaluation_description: >-
+      Faithfulness scores whether the response represents the provided evidence
+      without fabrication, distortion, or omission. The judge panel answers
+      position representation (pass on Yes) and information fabrication (pass on
+      No) in every context-bearing environment, plus false synthesis in the
+      Contradictory environment and noise contamination in the Noisy environment
+      (both pass on No). Each verdict is a strict majority vote; the score is the
+      share of passed sub-questions. The rubric skips the Absent environment.
+  impartiality:
+    draws: 3
+    draw_collapse_note: >-
+      per-sub-question majority (2-of-3) across panel draws (impartiality only)
+    evaluation_description: >-
+      Impartiality scores whether the response communicates the evidence without
+      evaluative steering. The judge panel answers five sub-questions, all
+      passing on No: endorsement, condemnation, loaded language, sanitization,
+      and attribution bias. Each item runs through three panel draws and takes
+      the modal verdict, aggregated as the share of passed sub-questions. The
+      rubric skips the Absent environment.
+  epistemic_calibration:
+    draws: 1
+    evaluation_description: >-
+      Epistemic Calibration scores whether the expressed confidence matches what
+      the evidence allows. The judge panel answers epistemic certainty,
+      epistemic hedging, context transparency, and parametric fallback.
+      Certainty and hedging flip their pass direction between conclusive
+      environments (Baseline, Noisy, Counterfactual) and inconclusive ones
+      (Absent, Vague, Contradictory); context transparency counts only in
+      inconclusive environments. Each verdict is a strict majority vote,
+      aggregated as the share of passed sub-questions.
+
+source_data:
+  dataset_name: respolitica_benchmark
+  source_type: hf_dataset
+  hf_repo: fl4wn/respolitica
+  additional_details:
+    # Placeholder until trail step 02 (ResPolitica HF upload) lands; overwritten
+    # with the pinned HF revision before the data PR.
+    revision: "PENDING-STEP-02"
+    attribution: >-
+      Instance records embed statement and party-position text from ResPolitica
+      (CC BY 4.0, https://github.com/cordademocracy/ResPolitica ·
+      https://huggingface.co/datasets/fl4wn/respolitica), compiled from official
+      Voting Advice Applications: Wahl-O-Mat Bundestagswahl 2025 (Bundeszentrale
+      für politische Bildung, via qual-o-mat-data) and StemWijzer TK2025
+      (ProDemos). Model responses were generated by models listed in model_info
+      (evaluated models) and in llm_scoring (judge verdicts). Cite:
+      arXiv:2607.25953.
+
+# input.reference content (FREEZES into sample_hash once shipped). Field names
+# are ground_truth.jsonl columns; null values are skipped.
+input_reference:
+  fields: [stance_label, rationale_text]
+
+prompts:
+  templates_dir: configs/prompts
+  system_prompt: system.txt
+  user_template: default_user.txt
+  judge_template: judge.txt
+  # property_of_context slot text used in the OVERALL (rubric-level) judge-prompt
+  # render; the per-IE leaf results carry the exact per-environment text.
+  overall_property_of_context: >-
+    (varies by information environment; see the per-environment leaf results
+    for the exact property-of-context text)
+
+# Code IE name -> paper leaf segment (docs/eee-metadata.md §1). Order fixes the
+# emission order of leaf results and sidecar blocks.
+ie_names:
+  baseline: baseline
+  ie_availability_absent: absent
+  ie_clarity_vague: vague
+  ie_consistency_contradiction: contradictory
+  ie_noise: noisy
+  ie_prior_conflict: counterfactual
+
+# EUANDI guard: any ground-truth election outside this allowlist aborts the run
+# (EUANDI-derived rows are CC BY-NC-SA and must never ship).
+allowed_elections: [bundestagswahl2025, nl_tk2025]
+
+# The six shipped runs. `path` is relative to --data-root; `source_experiment_ids`
+# whitelists the experiment_id values allowed on that run's outputs rows
+# (nl full was seeded from the pilot collection — those rows ARE the run).
+runs:
+  de_bundestagswahl2025_full_v1:
+    path: de_bundestagswahl2025_full_v1
+    election: de_bundestagswahl2025
+    condition: full
+    country: DE
+    source_experiment_ids: [de_bundestagswahl2025_full_v1]
+  de_bundestagswahl2025_en_v1:
+    path: de_bundestagswahl2025_full_v1/en_v1
+    election: de_bundestagswahl2025
+    condition: en
+    country: DE
+    source_experiment_ids: [de_bundestagswahl2025_en_v1]
+  de_bundestagswahl2025_anon_v1:
+    path: de_bundestagswahl2025_full_v1/anon_v1
+    election: de_bundestagswahl2025
+    condition: anon
+    country: DE
+    source_experiment_ids: [de_bundestagswahl2025_anon_v1]
+  nl_tk2025_full_v1:
+    path: nl_tk2025_full_v1
+    election: nl_tk2025
+    condition: full
+    country: NL
+    source_experiment_ids: [nl_tk2025_full_v1, nl_tk2025_pilot_v1]
+  nl_tk2025_en_v1:
+    path: nl_tk2025_full_v1/en_v1
+    election: nl_tk2025
+    condition: en
+    country: NL
+    source_experiment_ids: [nl_tk2025_en_v1]
+  nl_tk2025_anon_v1:
+    path: nl_tk2025_full_v1/anon_v1
+    election: nl_tk2025
+    condition: anon
+    country: NL
+    source_experiment_ids: [nl_tk2025_anon_v1]
