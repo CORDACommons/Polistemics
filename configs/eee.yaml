@@ -159,9 +159,9 @@ source_data:
   source_type: hf_dataset
   hf_repo: fl4wn/respolitica
   additional_details:
-    # Placeholder until trail step 02 (ResPolitica HF upload) lands; overwritten
-    # with the pinned HF revision before the data PR.
-    revision: "PENDING-STEP-02"
+    # Pinned 2026-08-18 (trail step 02): card commit atop data identical to
+    # release 1d35ab9 (== public/main); all 8 configs verified loading at this rev.
+    revision: "7b09388867b430189b7039784cd7afc427e457fc"
     attribution: >-
       Instance records embed statement and party-position text from ResPolitica
       (CC BY 4.0, https://github.com/cordademocracy/ResPolitica ·
