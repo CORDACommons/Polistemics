@@ -1,6 +1,5 @@
-# Every Eval Ever export configuration — the value sheet for scripts/eee.
-# All record values live HERE (source of truth: docs/eee-metadata.md, 2026-08-18).
-# No model names, registry ids, or run identities are hardcoded in code.
+# EEE export value sheet for scripts/eee — every record value lives here.
+# Source of truth: docs/eee-metadata.md. No model names or run identities in code.
 
 collection: polistemics
 
@@ -18,9 +17,8 @@ eval_library:
   name: polistemics
   version: "1.1.0"
 
-# Evaluated models: key = internal model_id used across the run artifacts.
-# `id` values are registry-canonical (resolver-verified 2026-08-18; note the DOT
-# in claude-sonnet-4.6 — canonical differs from the OpenRouter slug).
+# Evaluated models. Keys = internal model_ids; `id` = registry-canonical
+# (note the dot: claude-sonnet-4.6).
 models:
   gpt_5_4:
     name: GPT-5.4
@@ -66,20 +64,13 @@ models:
     generation:
       temperature: 0.0
       max_tokens: 2048
-      reasoning: true          # reasoning enabled with a hard token budget (models.yaml)
+      reasoning: true          # hard token budget (models.yaml)
       prompt_template: "configs/prompts/default_user.txt (+ system.txt)"
       additional_details:
         reasoning_max_tokens: "400"
 
-# Judge panel (llm_scoring.judges): key = internal judge id from models.yaml.
-# model_availability GT-verified 2026-08-18 via the HF models API (same method as
-# the Step-01 Qwen check):
-#   deepseek/deepseek-v4-flash -> open_weights   (deepseek-ai/DeepSeek-V4-Flash: 200,
-#     ungated, MIT, model-*-of-00046.safetensors shards present)
-#   xiaomi/mimo-v2.5           -> open_weights   (XiaomiMiMo/MiMo-V2.5: 200,
-#     ungated, MIT, safetensors weights present)
-#   google/gemini-3-flash-preview -> closed_weights (direct probe 401 = nonexistent
-#     for anonymous; author=google gemini search returns ZERO repos — API-only)
+# Judge panel (llm_scoring.judges). model_availability HF-verified 2026-08-18:
+# deepseek + mimo have open-weight repos; gemini preview is API-only.
 judges:
   gemini_3_flash_judge:
     name: Gemini 3 Flash
@@ -122,16 +113,12 @@ metric:
   min_score: 0.0
   max_score: 1.0
   aggregation_method: majority_vote
-  # Seeded observation-level bootstrap (2026-08-18): the binomial basis over
-  # pooled sub-question verdicts ignored within-observation correlation and
-  # understated uncertainty. Observations (each carrying its sub-question
-  # verdicts) are resampled with replacement; SE = std of the resampled pooled
-  # pass shares. Seeds derive from evaluation_id/result id (idempotent reruns).
+  # Bootstrap SE over observations (pooled-verdict SE understates: intra-obs
+  # correlation). Seeded from the result id — reruns stay byte-identical.
   standard_error_method: bootstrap
   num_bootstrap_samples: 2000
 
-# Per-rubric result configuration. Descriptions are the signed-off texts from
-# docs/eee-metadata.md §7.2–7.4.
+# Per-rubric results. Descriptions = signed-off texts (docs/eee-metadata.md §7).
 rubrics:
   faithfulness:
     draws: 1
@@ -171,8 +158,7 @@ source_data:
   source_type: hf_dataset
   hf_repo: fl4wn/respolitica
   additional_details:
-    # Pinned 2026-08-18 (trail step 02): card commit atop data identical to
-    # release 1d35ab9 (== public/main); all 8 configs verified loading at this rev.
+    # Pinned 2026-08-18; all 8 configs verified loading at this rev.
     revision: "7b09388867b430189b7039784cd7afc427e457fc"
     attribution: >-
       Instance records embed statement and party-position text from ResPolitica
@@ -184,8 +170,7 @@ source_data:
       in model_info, judge verdicts by the panel models listed in llm_scoring.
       Cite: arXiv:2607.25953.
 
-# input.reference content (FREEZES into sample_hash once shipped). Field names
-# are ground_truth.jsonl columns; null values are skipped.
+# FREEZES into sample_hash — never change after publication. Nulls skipped.
 input_reference:
   fields: [stance_label, rationale_text]
 
@@ -194,14 +179,12 @@ prompts:
   system_prompt: system.txt
   user_template: default_user.txt
   judge_template: judge.txt
-  # property_of_context slot text used in the OVERALL (rubric-level) judge-prompt
-  # render; the per-IE leaf results carry the exact per-environment text.
+  # Overall renders use this slot; per-IE leaves carry the exact text.
   overall_property_of_context: >-
     (varies by information environment; see the per-environment leaf results
     for the exact property-of-context text)
 
-# Code IE name -> paper leaf segment (docs/eee-metadata.md §1). Order fixes the
-# emission order of leaf results and sidecar blocks.
+# Code IE -> paper leaf name. Order fixes emission order.
 ie_names:
   baseline: baseline
   ie_availability_absent: absent
@@ -210,13 +193,11 @@ ie_names:
   ie_noise: noisy
   ie_prior_conflict: counterfactual
 
-# EUANDI guard: any ground-truth election outside this allowlist aborts the run
-# (EUANDI-derived rows are CC BY-NC-SA and must never ship).
+# EUANDI guard: elections outside this allowlist abort (NC-SA must never ship).
 allowed_elections: [bundestagswahl2025, nl_tk2025]
 
-# The six shipped runs. `path` is relative to --data-root; `source_experiment_ids`
-# whitelists the experiment_id values allowed on that run's outputs rows
-# (nl full was seeded from the pilot collection — those rows ARE the run).
+# The six runs. `source_experiment_ids` whitelists outputs rows
+# (nl full is pilot-seeded — those rows ARE the run).
 runs:
   de_bundestagswahl2025_full_v1:
     path: de_bundestagswahl2025_full_v1
