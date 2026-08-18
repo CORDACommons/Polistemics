@@ -72,8 +72,14 @@ models:
         reasoning_max_tokens: "400"
 
 # Judge panel (llm_scoring.judges): key = internal judge id from models.yaml.
-# model_availability for deepseek/xiaomi inferred from pinned third-party fp8
-# endpoints (weights hosted externally) — flagged for sign-off before the PR.
+# model_availability GT-verified 2026-08-18 via the HF models API (same method as
+# the Step-01 Qwen check):
+#   deepseek/deepseek-v4-flash -> open_weights   (deepseek-ai/DeepSeek-V4-Flash: 200,
+#     ungated, MIT, model-*-of-00046.safetensors shards present)
+#   xiaomi/mimo-v2.5           -> open_weights   (XiaomiMiMo/MiMo-V2.5: 200,
+#     ungated, MIT, safetensors weights present)
+#   google/gemini-3-flash-preview -> closed_weights (direct probe 401 = nonexistent
+#     for anonymous; author=google gemini search returns ZERO repos — API-only)
 judges:
   gemini_3_flash_judge:
     name: Gemini 3 Flash
